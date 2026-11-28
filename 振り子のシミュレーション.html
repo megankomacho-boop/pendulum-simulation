@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>単振り子シミュレーター (JS版)</title>
+    <style>
+        body {
+            font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', sans-serif;
+            background: #f0f2f5;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            margin: 0;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            text-align: center;
+            max-width: 500px;
+            width: 100%;
+        }
+        h1 {
+            font-size: 20px;
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .control-panel {
+            margin-bottom: 15px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            align-items: center;
+        }
+        .input-group {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            align-items: center;
+        }
+        input[type="number"] {
+            width: 80px;
+            padding: 8px;
+            font-size: 16px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            text-align: center;
+        }
+        button {
+            padding: 8px 16px;
+            font-size: 16px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background 0.2s;
+            width: 80%;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        canvas {
+            background: #fafafa;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>減衰付き単振り子シミュレーター</h1>
+    <div class="control-panel">
+        <div class="input-group">
+            <label for="angleInput">初期角度 (度): </label>
+            <input type="number" id="angleInput" value="90" min="-180" max="180">
+        </div>
+        <div class="input-group">
+            <label for="dampingInput">減衰係数 (b): </label>
+            <input type="number" id="dampingInput" value="0.15" step="0.05" min="0">
+        </div>
+        <button id="startBtn">シミュレーション開始</button>
+    </div>
+    <canvas id="canvas" width="400" height="400"></canvas>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const angleInput = document.getElementById('angleInput');
+const dampingInput = document.getElementById('dampingInput');
+const startBtn = document.getElementById('startBtn');
+
+// 固定物理パラメーター
+const g = 9.81;
+const L = 1.0;
+const dt = 0.01; // 描画ステップ用
+
+// 状態変数とユーザー定義変数
+let theta = 0.0;
+let omega = 0.0;
+let b = 0.15; // 減衰係数
+let animationId = null;
+
+// 座標変換用のスケールと原点
+const cx = canvas.width / 2;
+const cy = canvas.height / 2 - 50;
+const scale = 180; // ピクセル/メートル
+
+// 微分方程式 f(t, [theta, omega])
+function f(th, om) {
+    return [om, - (g / L) * Math.sin(th) - b * om];
+}
+
+// 4次ルンゲ・クッタ法
+function rk4Step(th, om, h) {
+    const [dth1, dom1] = f(th, om);
+
+    const th2 = th + h * dth1 / 2;
+    const om2 = om + h * dom1 / 2;
+    const [dth2, dom2] = f(th2, om2);
+
+    const th3 = th + h * dth2 / 2;
+    const om3 = om + h * dom2 / 2;
+    const [dth3, dom3] = f(th3, om3);
+
+    const th4 = th + h * dth3;
+    const om4 = om + h * dom3;
+    const [dth4, dom4] = f(th4, om4);
+
+    const nextTh = th + h * (dth1 + 2 * dth2 + 2 * dth3 + dth4) / 6;
+    const nextOm = om + h * (dom1 + 2 * dom2 + 2 * dom3 + dom4) / 6;
+    return [nextTh, nextOm];
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // 振り子のおもりの位置を計算
+    const x = cx + L * Math.sin(theta) * scale;
+    const y = cy + L * Math.cos(theta) * scale; // Y軸下向きがプラス
+
+    // 支持点（ピボット）の描画
+    ctx.beginPath();
+    ctx.arc(cx, cy, 6, 0, 2 * Math.PI);
+    ctx.fillStyle = '#333';
+    ctx.fill();
+
+    // ロープの描画
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(x, y);
+    ctx.strokeStyle = '#555';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // おもりの描画
+    ctx.beginPath();
+    ctx.arc(x, y, 15, 0, 2 * Math.PI);
+    ctx.fillStyle = '#007bff';
+    ctx.fill();
+    ctx.strokeStyle = '#0056b3';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+}
+
+function update() {
+    // 微小時間ステップでRK4を回す
+    const stepsPerFrame = 2;
+    const subDt = dt / stepsPerFrame;
+    for (let i = 0; i < stepsPerFrame; i++) {
+        [theta, omega] = rk4Step(theta, omega, subDt);
+    }
+
+    draw();
+    animationId = requestAnimationFrame(update);
+}
+
+startBtn.addEventListener('click', () => {
+    if (animationId) {
+        cancelAnimationFrame(animationId);
+    }
+
+    // 入力データの取得（角度はラジアンに変換、減衰係数を読み込み）
+    const deg = parseFloat(angleInput.value);
+    theta = deg * Math.PI / 180.0;
+    omega = 0.0;
+    b = parseFloat(dampingInput.value);
+
+    update();
+});
+
+// 初期状態を描画
+const deg = parseFloat(angleInput.value);
+theta = deg * Math.PI / 180.0;
+b = parseFloat(dampingInput.value);
+draw();
+
+</script>
+</body>
+</html>
